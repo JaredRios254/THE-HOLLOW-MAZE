@@ -1,0 +1,27 @@
+
+# Maven
+target/
+
+# Java
+*.class
+*.jar
+*.war
+
+# Visual Studio Code
+.vscode/
+
+# IntelliJ
+.idea/
+*.iml
+
+# Logs
+logs/
+*.log
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+
+# Archivos temporales
+*.tmp
+*.bak
