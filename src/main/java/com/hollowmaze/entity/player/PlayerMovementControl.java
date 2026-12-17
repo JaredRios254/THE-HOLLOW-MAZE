@@ -9,6 +9,7 @@ import com.hollowmaze.systems.noise.NoiseSystem;
 import com.hollowmaze.systems.noise.NoiseEventDispatcher;
 import com.hollowmaze.systems.noise.MovementSoundConfig;
 import com.hollowmaze.systems.noise.NoiseEventProfile;
+import com.hollowmaze.world.CollisionBox;
 import com.hollowmaze.world.CollisionWorld;
 import com.hollowmaze.world.GameMap;
 import com.jme3.math.Vector3f;
@@ -23,6 +24,9 @@ import java.util.List;
  * La colisión se calcula contra el contorno exterior de la unión de las
  * celdas sólidas, no contra cada bloque por separado. Así se eliminan
  * esquinas artificiales entre bloques contiguos.
+ *
+ * También resuelve penetraciones producidas cuando una colisión dinámica,
+ * como una puerta que comienza a cerrarse, aparece sobre el jugador.
  */
 public final class PlayerMovementControl {
 
@@ -30,6 +34,8 @@ public final class PlayerMovementControl {
     private static final float MAX_COLLISION_STEP = 0.025f;
     private static final float MIN_DIRECTION_LENGTH_SQUARED = 0.00000001f;
     private static final float COLLISION_EPSILON = 0.000001f;
+    private static final float PENETRATION_CLEARANCE = 0.002f;
+    private static final float PENETRATION_SEARCH_STEP = 0.05f;
 
     private final PlayerCharacter player;
     private final PlayerCameraControl cameraControl;
@@ -163,6 +169,12 @@ public final class PlayerMovementControl {
         }
 
         float dt = Math.min(deltaTime, MAX_DELTA_TIME);
+
+        // Una puerta puede registrar su volumen sólido entre dos cuadros.
+        // Resolver primero evita que el retorno por falta de input deje al
+        // jugador atrapado dentro de la nueva colisión.
+        resolveSolidPenetration();
+
         float forwardInput = getAxisInput(
                 InputAction.MOVE_FORWARD,
                 InputAction.MOVE_BACKWARD
@@ -243,6 +255,134 @@ public final class PlayerMovementControl {
         }
         noiseSystem.update(dt, actuallyMoved);
         cameraControl.update();
+    }
+
+    /**
+     * Expulsa al jugador de una colisión sólida que apareció sobre él.
+     * Busca puntos alrededor de las cuatro caras del rectángulo y solo acepta
+     * recorridos que permanezcan libres de paredes y de las demás colisiones.
+     */
+    private void resolveSolidPenetration() {
+        Vector3f position = player.getPosition();
+        boolean relocated = false;
+        int maximumAttempts = collisionWorld.getBoxes().size();
+
+        for (int attempt = 0; attempt < maximumAttempts; attempt++) {
+            CollisionBox penetratingBox = null;
+            for (CollisionBox box : collisionWorld.getBoxes()) {
+                if (box.overlapsCircle(position.x, position.z, player.getRadius())) {
+                    penetratingBox = box;
+                    break;
+                }
+            }
+
+            if (penetratingBox == null) {
+                break;
+            }
+
+            Vector3f escapePosition = findNearestSafeExit(position, penetratingBox);
+            if (escapePosition == null) {
+                // No se atraviesan paredes ni se desactiva la colisión para
+                // forzar una salida cuando todos los lados están bloqueados.
+                break;
+            }
+
+            position = escapePosition;
+            player.setPosition(position);
+            relocated = true;
+        }
+
+        if (relocated) {
+            resetFootstepDistance();
+            cameraControl.update();
+        }
+    }
+
+    private Vector3f findNearestSafeExit(
+            Vector3f origin,
+            CollisionBox obstacle
+    ) {
+        float radius = player.getRadius() + PENETRATION_CLEARANCE;
+        float minX = obstacle.centerX() - obstacle.halfWidth();
+        float maxX = obstacle.centerX() + obstacle.halfWidth();
+        float minZ = obstacle.centerZ() - obstacle.halfDepth();
+        float maxZ = obstacle.centerZ() + obstacle.halfDepth();
+
+        Vector3f best = null;
+        float bestDistanceSquared = Float.POSITIVE_INFINITY;
+
+        // Se muestrean las cuatro caras. Esto permite encontrar un hueco
+        // lateral aunque el centro de una cara esté obstruido por una pared.
+        for (float z = minZ - radius; z <= maxZ + radius + PENETRATION_SEARCH_STEP;
+             z += PENETRATION_SEARCH_STEP) {
+            best = chooseSafeCandidate(origin,
+                    new Vector3f(minX - radius, origin.y, z), obstacle,
+                    best, bestDistanceSquared);
+            if (best != null) {
+                bestDistanceSquared = origin.distanceSquared(best);
+            }
+            best = chooseSafeCandidate(origin,
+                    new Vector3f(maxX + radius, origin.y, z), obstacle,
+                    best, bestDistanceSquared);
+            if (best != null) {
+                bestDistanceSquared = origin.distanceSquared(best);
+            }
+        }
+
+        for (float x = minX - radius; x <= maxX + radius + PENETRATION_SEARCH_STEP;
+             x += PENETRATION_SEARCH_STEP) {
+            best = chooseSafeCandidate(origin,
+                    new Vector3f(x, origin.y, minZ - radius), obstacle,
+                    best, bestDistanceSquared);
+            if (best != null) {
+                bestDistanceSquared = origin.distanceSquared(best);
+            }
+            best = chooseSafeCandidate(origin,
+                    new Vector3f(x, origin.y, maxZ + radius), obstacle,
+                    best, bestDistanceSquared);
+            if (best != null) {
+                bestDistanceSquared = origin.distanceSquared(best);
+            }
+        }
+        return best;
+    }
+
+    private Vector3f chooseSafeCandidate(
+            Vector3f origin,
+            Vector3f candidate,
+            CollisionBox obstacle,
+            Vector3f currentBest,
+            float currentBestDistanceSquared
+    ) {
+        float distanceSquared = origin.distanceSquared(candidate);
+        if (distanceSquared >= currentBestDistanceSquared
+                || !hasClearEscapePath(origin, candidate, obstacle.id())) {
+            return currentBest;
+        }
+        return candidate;
+    }
+
+    /** Comprueba el recorrido ignorando únicamente la caja que invade al jugador. */
+    private boolean hasClearEscapePath(
+            Vector3f origin,
+            Vector3f destination,
+            String ignoredCollisionId
+    ) {
+        float deltaX = destination.x - origin.x;
+        float deltaZ = destination.z - origin.z;
+        float largestAxis = Math.max(Math.abs(deltaX), Math.abs(deltaZ));
+        int steps = Math.max(1,
+                (int) Math.ceil(largestAxis / MAX_COLLISION_STEP));
+
+        for (int i = 1; i <= steps; i++) {
+            float fraction = (float) i / steps;
+            float x = origin.x + deltaX * fraction;
+            float z = origin.z + deltaZ * fraction;
+            if (!canOccupy(x, z, ignoredCollisionId)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void resetFootstepDistance() {
@@ -399,14 +539,35 @@ public final class PlayerMovementControl {
 
     /** Comprueba la separación del círculo del jugador respecto al contorno sólido. */
     private boolean canOccupy(float x, float z) {
+        return canOccupy(x, z, null);
+    }
+
+    /**
+     * Variante utilizada durante la evacuación: omite solo la colisión dinámica
+     * que contiene actualmente al jugador; todas las demás siguen bloqueando.
+     */
+    private boolean canOccupy(
+            float x,
+            float z,
+            String ignoredCollisionId
+    ) {
         float radius = player.getRadius();
 
         if (x - radius < 0f || z - radius < 0f
                 || x + radius > map.getWidth()
                 || z + radius > map.getHeight()
-                || !map.isWalkable(x, z)
-                || !collisionWorld.canOccupy(x, z, radius)) {
+                || !map.isWalkable(x, z)) {
             return false;
+        }
+
+        for (CollisionBox box : collisionWorld.getBoxes()) {
+            if (ignoredCollisionId != null
+                    && ignoredCollisionId.equals(box.id())) {
+                continue;
+            }
+            if (box.overlapsCircle(x, z, radius)) {
+                return false;
+            }
         }
 
         float radiusSquared = radius * radius;

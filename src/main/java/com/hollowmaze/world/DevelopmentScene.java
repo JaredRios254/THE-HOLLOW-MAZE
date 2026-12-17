@@ -14,10 +14,10 @@ import com.jme3.scene.Node;
 import com.jme3.scene.shape.Box;
 
 /**
- * Construye una escena tridimensional provisional.
+ * Construye escenas tridimensionales provisionales para desarrollo.
  *
  * La geometría se genera directamente desde GameMap.
- * Cada celda del mapa ocupa una unidad en X y Z.
+ * Cada celda ocupa una unidad en X y Z.
  *
  * Las celdas transitables representan el suelo.
  * Las celdas bloqueadas representan paredes.
@@ -33,9 +33,11 @@ public final class DevelopmentScene {
     }
 
     /**
-     * Crea el mapa provisional de desarrollo.
+     * Crea el mapa provisional original.
      *
-     * @return mapa de prueba
+     * Se conserva para no alterar otros componentes que lo utilicen.
+     *
+     * @return mapa de desarrollo original
      */
     public static GameMap createDefaultMap() {
 
@@ -50,6 +52,35 @@ public final class DevelopmentScene {
                 "#.....##..#",
                 "#.........#",
                 "#.........#",
+                "###########"
+        );
+    }
+
+    /**
+     * Crea un mapa específico para probar la navegación de puertas.
+     *
+     * Un muro vertical divide el escenario en dos sectores.
+     * Existe una única abertura en el centro, donde se registra
+     * la puerta controlada por El Susurrante.
+     *
+     * El jugador comienza en el sector izquierdo y El Susurrante
+     * comienza en el sector derecho.
+     *
+     * @return mapa de prueba de puertas
+     */
+    public static GameMap createDoorTestMap() {
+
+        return new GameMap(
+                "###########",
+                "#...#.....#",
+                "#...#.....#",
+                "#...#.....#",
+                "#...#.....#",
+                "#.........#",
+                "#...#.....#",
+                "#...#.....#",
+                "#...#.....#",
+                "#...#.....#",
                 "###########"
         );
     }
@@ -94,14 +125,173 @@ public final class DevelopmentScene {
     }
 
     /**
+     * Crea una puerta provisional para las pruebas de navegación.
+     *
+     * El origen del nodo representa la bisagra.
+     * El panel se extiende hacia Z positivo para permitir
+     * su apertura mediante una rotación alrededor del eje Y.
+     *
+     * La posición del nodo debe establecerse desde el estado
+     * que administra la puerta.
+     *
+     * @param assetManager administrador de recursos
+     * @return nodo visual de la puerta
+     */
+    public static Node createDevelopmentDoor(
+            AssetManager assetManager
+    ) {
+        if (assetManager == null) {
+            throw new IllegalArgumentException(
+                    "El administrador de recursos no puede ser null."
+            );
+        }
+
+        Node door = new Node("DevelopmentSusurranteDoor");
+
+        Material doorMaterial = createMaterial(
+                assetManager,
+                new ColorRGBA(0.115f, 0.075f, 0.050f, 1f)
+        );
+
+        Material insetMaterial = createMaterial(
+                assetManager,
+                new ColorRGBA(0.205f, 0.145f, 0.090f, 1f)
+        );
+
+        Material metalMaterial = createMaterial(
+                assetManager,
+                new ColorRGBA(0.29f, 0.27f, 0.22f, 1f)
+        );
+
+        /*
+         * Panel principal.
+         *
+         * Sus dimensiones se ajustan a una abertura de una celda.
+         * La bisagra se encuentra en el extremo Z negativo.
+         */
+        Geometry leaf = new Geometry(
+                "DevelopmentDoor_Leaf",
+                new Box(
+                        0.055f,
+                        1.08f,
+                        0.41f
+                )
+        );
+
+        leaf.setLocalTranslation(
+                0f,
+                1.08f,
+                0.41f
+        );
+
+        leaf.setMaterial(doorMaterial);
+
+        door.attachChild(leaf);
+
+        /*
+         * Panel interior decorativo.
+         */
+        Geometry inset = new Geometry(
+                "DevelopmentDoor_Inset",
+                new Box(
+                        0.009f,
+                        0.76f,
+                        0.285f
+                )
+        );
+
+        inset.setLocalTranslation(
+                0.062f,
+                1.08f,
+                0.41f
+        );
+
+        inset.setMaterial(insetMaterial);
+
+        door.attachChild(inset);
+
+        /*
+         * Molduras metálicas verticales.
+         */
+        Geometry upperTrim = new Geometry(
+                "DevelopmentDoor_UpperTrim",
+                new Box(
+                        0.012f,
+                        0.025f,
+                        0.34f
+                )
+        );
+
+        upperTrim.setLocalTranslation(
+                0.073f,
+                1.86f,
+                0.41f
+        );
+
+        upperTrim.setMaterial(metalMaterial);
+
+        door.attachChild(upperTrim);
+
+        Geometry lowerTrim = new Geometry(
+                "DevelopmentDoor_LowerTrim",
+                new Box(
+                        0.012f,
+                        0.025f,
+                        0.34f
+                )
+        );
+
+        lowerTrim.setLocalTranslation(
+                0.073f,
+                0.30f,
+                0.41f
+        );
+
+        lowerTrim.setMaterial(metalMaterial);
+
+        door.attachChild(lowerTrim);
+
+        /*
+         * Manija provisional.
+         */
+        Geometry handle = new Geometry(
+                "DevelopmentDoor_Handle",
+                new Box(
+                        0.035f,
+                        0.045f,
+                        0.035f
+                )
+        );
+
+        handle.setLocalTranslation(
+                0.095f,
+                1.08f,
+                0.72f
+        );
+
+        handle.setMaterial(metalMaterial);
+
+        door.attachChild(handle);
+
+        /*
+         * La geometría permanece opaca y escribe profundidad.
+         */
+        door.setShadowMode(RenderQueue.ShadowMode.CastAndReceive);
+
+        return door;
+    }
+
+    /**
      * Crea un gabinete provisional colocado frente a la posición inicial
-     * del jugador. Se utiliza únicamente para validar detección, indicador
-     * contextual y ejecución con la tecla E.
+     * del jugador. Se utiliza para validar detección, indicador contextual
+     * y ejecución con la tecla E.
      *
      * @param assetManager administrador de recursos
      * @return nodo que agrupa la geometría del objeto de prueba
      */
-    public static Node createInteractionTestObject(AssetManager assetManager) {
+    public static Node createInteractionTestObject(
+            AssetManager assetManager
+    ) {
         if (assetManager == null) {
             throw new IllegalArgumentException(
                     "El administrador de recursos no puede ser null."
@@ -109,28 +299,55 @@ public final class DevelopmentScene {
         }
 
         Node cabinet = new Node("InteractionTestObject");
-        cabinet.setLocalTranslation(TEST_OBJECT_CENTER_X, 0f, TEST_OBJECT_CENTER_Z);
+
+        cabinet.setLocalTranslation(
+                TEST_OBJECT_CENTER_X,
+                0f,
+                TEST_OBJECT_CENTER_Z
+        );
 
         Geometry body = new Geometry(
                 "InteractionTestObject_Body",
-                new Box(TEST_OBJECT_HALF_WIDTH, 0.95f, TEST_OBJECT_HALF_DEPTH)
+                new Box(
+                        TEST_OBJECT_HALF_WIDTH,
+                        0.95f,
+                        TEST_OBJECT_HALF_DEPTH
+                )
         );
-        body.setLocalTranslation(0f, 0.95f, 0f);
+
+        body.setLocalTranslation(
+                0f,
+                0.95f,
+                0f
+        );
+
         body.setMaterial(createMaterial(
                 assetManager,
                 new ColorRGBA(0.19f, 0.16f, 0.135f, 1f)
         ));
+
         cabinet.attachChild(body);
 
         Geometry frontPanel = new Geometry(
                 "InteractionTestObject_FrontPanel",
-                new Box(0.20f, 0.45f, 0.012f)
+                new Box(
+                        0.20f,
+                        0.45f,
+                        0.012f
+                )
         );
-        frontPanel.setLocalTranslation(0f, 1.20f, -0.245f);
+
+        frontPanel.setLocalTranslation(
+                0f,
+                1.20f,
+                -0.245f
+        );
+
         frontPanel.setMaterial(createMaterial(
                 assetManager,
                 new ColorRGBA(0.31f, 0.255f, 0.19f, 1f)
         ));
+
         cabinet.attachChild(frontPanel);
 
         return cabinet;
@@ -152,7 +369,9 @@ public final class DevelopmentScene {
                 new Vector3f(-1f, -2f, -1f).normalizeLocal()
         );
 
-        directional.setColor(new ColorRGBA(0.38f, 0.42f, 0.50f, 1f));
+        directional.setColor(
+                new ColorRGBA(0.38f, 0.42f, 0.50f, 1f)
+        );
 
         scene.addLight(directional);
     }
@@ -260,20 +479,27 @@ public final class DevelopmentScene {
 
         ColorRGBA opaqueColor = color.clone();
         opaqueColor.a = 1f;
+
         ColorRGBA ambientColor = opaqueColor.mult(0.35f);
-        // El multiplicador de iluminación no debe reducir el canal alfa.
         ambientColor.a = 1f;
 
         material.setColor("Diffuse", opaqueColor);
         material.setColor("Ambient", ambientColor);
-        material.setColor("Specular", new ColorRGBA(0.12f, 0.13f, 0.16f, 1f));
+
+        material.setColor(
+                "Specular",
+                new ColorRGBA(0.12f, 0.13f, 0.16f, 1f)
+        );
+
         material.setFloat("Shininess", 8f);
 
-        // La geometría debe ser opaca y escribir profundidad en el búfer.
-        material.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Off);
+        material.getAdditionalRenderState().setBlendMode(
+                RenderState.BlendMode.Off
+        );
+
         material.getAdditionalRenderState().setDepthTest(true);
         material.getAdditionalRenderState().setDepthWrite(true);
-        // Conserva visibles ambas caras si la cámara llega a cruzar una superficie.
+
         material.getAdditionalRenderState().setFaceCullMode(
                 RenderState.FaceCullMode.Off
         );

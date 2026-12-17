@@ -210,12 +210,99 @@ class GameContextTest {
         );
 
         assertEquals(1, context.getNoiseEventDispatcher().getPendingEventCount());
-        assertEquals(1, context.getNoiseEventDispatcher().getListenerCount());
+        assertEquals(2, context.getNoiseEventDispatcher().getListenerCount());
 
         context.destroy();
 
         assertEquals(0, context.getNoiseEventDispatcher().getPendingEventCount());
         assertEquals(0, context.getNoiseEventDispatcher().getListenerCount());
+    }
+
+
+    @Test
+    void shouldExposeOneSharedNoiseEventRegistry() {
+        GameContext context = createContext();
+
+        assertNotNull(context.getNoiseEventRegistry());
+        assertSame(
+                context.getNoiseEventRegistry(),
+                context.getNoiseEventRegistry()
+        );
+    }
+
+    @Test
+    void shouldRegisterPublishedEventsAutomatically() {
+        GameContext context = createContext();
+
+        context.getNoiseEventDispatcher().publish(
+                NoiseEventType.FOOTSTEP, 18f, 6f, Vector3f.ZERO, 0.2f
+        );
+
+        assertEquals(1, context.getNoiseEventRegistry().getActiveEventCount());
+    }
+
+    @Test
+    void shouldAdvanceEventLifetimeThroughContext() {
+        GameContext context = createContext();
+        context.getNoiseEventDispatcher().publish(
+                NoiseEventType.FOOTSTEP, 18f, 6f, Vector3f.ZERO, 0.2f
+        );
+
+        context.updateNoiseEvents(0.1f);
+        assertEquals(1, context.getNoiseEventRegistry().getActiveEventCount());
+
+        context.updateNoiseEvents(0.11f);
+        assertEquals(0, context.getNoiseEventRegistry().getActiveEventCount());
+    }
+
+
+    @Test
+    void shouldDiscardPendingEventsWithoutClearingActiveRegistry() {
+        GameContext context = createContext();
+        context.getNoiseEventDispatcher().publish(
+                NoiseEventType.FOOTSTEP, 18f, 6f, Vector3f.ZERO, 0.2f
+        );
+
+        assertEquals(1, context.getNoiseEventDispatcher().getPendingEventCount());
+        assertEquals(1, context.getNoiseEventRegistry().getActiveEventCount());
+
+        context.discardPendingNoiseEvents();
+
+        assertEquals(0, context.getNoiseEventDispatcher().getPendingEventCount());
+        assertEquals(1, context.getNoiseEventRegistry().getActiveEventCount());
+    }
+
+    @Test
+    void shouldRejectDiscardingPendingEventsAfterDestroy() {
+        GameContext context = createContext();
+        context.destroy();
+
+        assertThrows(IllegalStateException.class,
+                context::discardPendingNoiseEvents);
+    }
+
+    @Test
+    void shouldClearNoiseEventRegistryWhenDestroyed() {
+        GameContext context = createContext();
+        context.getNoiseEventDispatcher().publish(
+                NoiseEventType.FOOTSTEP, 18f, 6f, Vector3f.ZERO, 1f
+        );
+        assertEquals(1, context.getNoiseEventRegistry().getActiveEventCount());
+
+        context.destroy();
+
+        assertEquals(0, context.getNoiseEventRegistry().getActiveEventCount());
+    }
+
+    @Test
+    void shouldRejectNoiseEventUpdatesAfterContextIsDestroyed() {
+        GameContext context = createContext();
+        context.destroy();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> context.updateNoiseEvents(0.1f)
+        );
     }
 
     @Test

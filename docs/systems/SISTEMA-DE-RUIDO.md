@@ -66,3 +66,85 @@ El `NoiseEventDispatcher` es propiedad de `GameContext`. Los sistemas activos de
 ## Eventos de pasos (Parte 4.3)
 
 El desplazamiento publica eventos `FOOTSTEP` por distancia recorrida, con configuración separada para caminar y correr. Estos eventos se distribuyen mediante el `NoiseEventDispatcher` compartido y no alteran el medidor acumulado. Consulta `INTEGRACION-EVENTOS-SONOROS-DESPLAZAMIENTO.md` para los parámetros iniciales y las pruebas.
+
+## Detección espacial básica (Parte 4.4)
+
+`NoiseEventDetection` comprueba si una posición está dentro del radio declarado
+por un evento y permite filtrar colecciones de eventos alcanzables desde esa
+posición. Utiliza distancia euclidiana 3D e incluye el límite exacto del radio.
+Es una utilidad geométrica independiente de las entidades; no implementa
+oclusiones, atenuación, capacidades auditivas ni reacciones de IA. Consulta
+`DETECCION-ESPACIAL-EVENTOS-SONOROS.md`.
+
+## Registro y vigencia temporal de eventos
+
+`NoiseEventRegistry` mantiene eventos activos durante la duración individual definida por cada evento, elimina los expirados y permite consultar cuáles alcanzan una posición mediante `NoiseEventDetection`. Puede recibir eventos como suscriptor de `NoiseEventDispatcher`. No incorpora oclusión, atenuación, reproducción ni IA.
+
+
+## Integración del registro de eventos (Parte 4.6)
+
+`GameContext` administra una única instancia de `NoiseEventRegistry` junto con
+`NoiseEventDispatcher`. El registro se suscribe una sola vez al distribuidor,
+por lo que cada evento publicado queda disponible automáticamente mientras
+su duración sea positiva.
+
+`DevelopmentSceneState.update(tpf)` avanza el registro al inicio de cada ciclo,
+antes de actualizar movimiento e interacciones. Así, los eventos nuevos no
+consumen accidentalmente el tiempo del ciclo en el que fueron creados. El
+contexto libera el registro y su suscripción durante `destroy()`.
+
+La integración no implementa todavía percepción de entidades, oclusión,
+prioridades, reproducción de audio ni decisiones de IA.
+
+
+## Componente de percepción auditiva
+
+`HearingComponent` proporciona una interfaz reutilizable para que
+una entidad consulte los eventos de ruido que puede percibir.
+
+### Responsabilidades
+
+- Consultar el registro compartido de eventos activos.
+- Obtener dinámicamente la posición actual de la entidad.
+- Aplicar su `HearingProfile`.
+- Filtrar eventos mediante `NoisePerception`.
+- Devolver únicamente los eventos perceptibles.
+
+### Dependencias
+
+- `NoiseEventRegistry`
+- `HearingProfile`
+- `NoisePerception`
+- `Supplier<Vector3f>`
+
+### Límites
+
+El componente únicamente determina qué eventos puede percibir
+una entidad. No implementa investigación, persecución, movimiento,
+reacciones, visión, oclusión ni reproducción de audio.
+
+La posición se consulta cada vez que se solicita una detección,
+por lo que el componente no necesita conocer la clase concreta
+que representa a la entidad.
+
+
+## Selección de objetivos acústicos
+
+`NoiseTargetSelector` permite seleccionar y conservar un objetivo
+de investigación a partir de los eventos perceptibles.
+
+### Reglas
+
+- Selecciona el evento audible más cercano.
+- La distancia tiene prioridad sobre la intensidad.
+- Un evento nuevo sustituye al objetivo actual únicamente
+  cuando está más cerca.
+- El objetivo conserva su posición aunque el evento expire.
+- La entidad puede cancelar explícitamente su objetivo.
+- Los empates conservan el objetivo actual.
+
+La selección utiliza `HearingComponent`, por lo que respeta
+el perfil auditivo de la entidad.
+
+La selección de objetivos no implementa movimiento,
+navegación ni persecución.
